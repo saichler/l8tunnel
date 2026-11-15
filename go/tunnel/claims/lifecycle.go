@@ -41,12 +41,10 @@ func (e *Engine) release(req *tun.TunClaimRequest) {
 // closes it. The relay's records it no longer reports are parked.
 func (e *Engine) announce(req *tun.TunClaimRequest) *tun.TunClaimResponse {
 	resp := &tun.TunClaimResponse{}
-	if req.Relay != nil {
-		if req.Relay.Simulated && !e.cfg.AllowSimulated {
-			return refuse(tun.TunClaimError_TUN_CLAIM_ERROR_FORBIDDEN, "simulated records aren't accepted here")
-		}
-		e.touchRelay(req.RelayId, req.Relay)
+	if req.Relay != nil && req.Relay.Simulated && !e.cfg.AllowSimulated {
+		return refuse(tun.TunClaimError_TUN_CLAIM_ERROR_FORBIDDEN, "simulated records aren't accepted here")
 	}
+	e.touchRelay(req.RelayId, req.Relay)
 	reported := map[string]bool{}
 	for _, t := range req.Tunnels {
 		if t.Simulated && !e.cfg.AllowSimulated {
@@ -85,7 +83,24 @@ func (e *Engine) announce(req *tun.TunClaimRequest) *tun.TunClaimResponse {
 }
 
 // heartbeat refreshes the relay and the counters of its agents and tunnels.
-func (e *Engine) heartbeat(req *tun.TunClaimRequest) {
+// A heartbeat carries the relay's full state, so one from a relay the engine
+// doesn't know (the registry restarted) or considers lost is taken as an
+// announce: the live tables are rebuilt from it no matter whether the
+// relay got the registry's REANNOUNCE. A name another relay holds for a
+// different agent is closed on this relay, as an announce's conflict is.
+func (e *Engine) heartbeat(req *tun.TunClaimRequest) *tun.TunClaimResponse {
+	if r := e.relays[req.RelayId]; r == nil || r.State == tun.TunRelayState_TUN_RELAY_STATE_DOWN {
+		resp := e.announce(req)
+		for _, name := range resp.Conflicts {
+			for _, t := range req.Tunnels {
+				if t.Name == name {
+					e.sink.Command(&tun.TunCtlCommand{Kind: tun.TunCtlCommandKind_TUN_CTL_COMMAND_KIND_TAKEN_OVER,
+						RelayId: req.RelayId, AgentId: t.AgentId, TunnelId: t.TunnelId})
+				}
+			}
+		}
+		return resp
+	}
 	e.touchRelay(req.RelayId, req.Relay)
 	for _, t := range req.Tunnels {
 		rec := e.tunnels[t.Name]
@@ -110,6 +125,7 @@ func (e *Engine) heartbeat(req *tun.TunClaimRequest) {
 		rec.ActiveStreams, rec.BytesIn, rec.BytesOut, rec.LastSeen = a.ActiveStreams, a.BytesIn, a.BytesOut, now
 		e.setAgent(rec)
 	}
+	return &tun.TunClaimResponse{}
 }
 
 // touchRelay records a relay's report; the relay's state wins, except that

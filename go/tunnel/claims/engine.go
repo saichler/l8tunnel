@@ -133,7 +133,7 @@ func (e *Engine) Handle(req *tun.TunClaimRequest) *tun.TunClaimResponse {
 	case tun.TunClaimKind_TUN_CLAIM_KIND_ANNOUNCE:
 		return e.announce(req)
 	case tun.TunClaimKind_TUN_CLAIM_KIND_HEARTBEAT:
-		e.heartbeat(req)
+		return e.heartbeat(req)
 	case tun.TunClaimKind_TUN_CLAIM_KIND_AGENT_UP:
 		return e.agentUp(req)
 	case tun.TunClaimKind_TUN_CLAIM_KIND_AGENT_DOWN:

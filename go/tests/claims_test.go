@@ -321,3 +321,58 @@ func TestClaimsEnginePurgeToken(t *testing.T) {
 		t.Fatalf("claim after the purge: %+v", resp)
 	}
 }
+
+// A restarted registry starts empty and its REANNOUNCE can be lost; the
+// relays' heartbeats carry their full state and rebuild the tables anyway.
+func TestClaimsEngineHeartbeatRebuildsAfterRestart(t *testing.T) {
+	e, sink, clock := newEngine(&staticDirectory{})
+	box := sshTunnel("box", 22003)
+	box.AgentId, box.TokenId, box.SessionId, box.State = "agentA", "tokA", "s1", tun.TunLiveState_TUN_LIVE_STATE_ACTIVE
+	agentA := &tun.TunAgent{AgentId: "agentA", SessionId: "s1", TokenId: "tokA", State: tun.TunAgentState_TUN_AGENT_STATE_ONLINE}
+	beat := func(relay string, tunnels []*tun.TunLiveTunnel, agents []*tun.TunAgent) *tun.TunClaimResponse {
+		return e.Handle(&tun.TunClaimRequest{Kind: tun.TunClaimKind_TUN_CLAIM_KIND_HEARTBEAT, RelayId: relay,
+			Relay: &tun.TunRelay{RelayId: relay}, Tunnels: tunnels, Agents: agents})
+	}
+
+	beat("relay-0", []*tun.TunLiveTunnel{box}, []*tun.TunAgent{agentA})
+	if sink.tunnels["box"] == nil || sink.tunnels["box"].RelayId != "relay-0" || sink.tunnels["box"].PublicPort != 22003 ||
+		sink.agents["agentA"] == nil || sink.relays["relay-0"] == nil {
+		t.Fatalf("the first heartbeat didn't rebuild the tables: %+v %+v", sink.tunnels["box"], sink.agents["agentA"])
+	}
+	// The port is indexed: another token can't take it.
+	expectClaimError(t, e.Handle(claimReq("relay-0", "s9", "agentZ", "tokZ", sshTunnel("other", 22003))), tun.TunClaimError_TUN_CLAIM_ERROR_PORT_UNAVAILABLE, "the rebuilt tunnel's port")
+
+	// relay-1 reports the same name for a different agent: relay-0 holds it,
+	// so relay-1 is told to close its copy.
+	dup := sshTunnel("box", 22004)
+	dup.AgentId, dup.TokenId, dup.SessionId, dup.TunnelId = "agentB", "tokA", "s2", "id-dup"
+	resp := beat("relay-1", []*tun.TunLiveTunnel{dup}, nil)
+	if len(resp.Conflicts) != 1 || sink.tunnels["box"].RelayId != "relay-0" {
+		t.Fatalf("conflict: %+v, owner %s", resp, sink.tunnels["box"].RelayId)
+	}
+	if n := len(sink.commands); n != 1 || sink.commands[0].Kind != tun.TunCtlCommandKind_TUN_CTL_COMMAND_KIND_TAKEN_OVER ||
+		sink.commands[0].RelayId != "relay-1" || sink.commands[0].TunnelId != "id-dup" {
+		t.Fatalf("conflict commands %+v", sink.commands)
+	}
+
+	// relay-0 goes silent and is marked lost; its tunnel is parked. When its
+	// heartbeats return, the tunnel is active again.
+	clock.add(claims.DefaultRelayTimeout + time.Second)
+	beat("relay-1", nil, nil)
+	e.Sweep()
+	if sink.relays["relay-0"].State != tun.TunRelayState_TUN_RELAY_STATE_DOWN || sink.tunnels["box"].State != tun.TunLiveState_TUN_LIVE_STATE_GRACE {
+		t.Fatalf("relay loss: %v %v", sink.relays["relay-0"].State, sink.tunnels["box"].State)
+	}
+	beat("relay-0", []*tun.TunLiveTunnel{box}, []*tun.TunAgent{agentA})
+	if sink.relays["relay-0"].State != tun.TunRelayState_TUN_RELAY_STATE_READY || sink.tunnels["box"].State != tun.TunLiveState_TUN_LIVE_STATE_ACTIVE ||
+		sink.agents["agentA"].State != tun.TunAgentState_TUN_AGENT_STATE_ONLINE {
+		t.Fatalf("relay back: %v %+v %+v", sink.relays["relay-0"].State, sink.tunnels["box"], sink.agents["agentA"])
+	}
+	// Later heartbeats are plain heartbeats: counters only, no commands.
+	box2 := sshTunnel("box", 22003)
+	box2.AgentId, box2.TokenId, box2.SessionId, box2.State, box2.TotalConns = "agentA", "tokA", "s1", tun.TunLiveState_TUN_LIVE_STATE_ACTIVE, 7
+	beat("relay-0", []*tun.TunLiveTunnel{box2}, []*tun.TunAgent{agentA})
+	if sink.tunnels["box"].TotalConns != 7 || len(sink.commands) != 1 {
+		t.Fatalf("plain heartbeat: %+v, %d commands", sink.tunnels["box"], len(sink.commands))
+	}
+}
