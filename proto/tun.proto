@@ -164,6 +164,7 @@ enum TunClaimKind {
   TUN_CLAIM_KIND_HEARTBEAT = 5;   // relay, agent and tunnel counters
   TUN_CLAIM_KIND_AGENT_UP = 6;    // an agent session authenticated
   TUN_CLAIM_KIND_AGENT_DOWN = 7;  // an agent session ended
+  TUN_CLAIM_KIND_PURGE_TOKEN = 8; // a token was revoked: drop its tunnels and agents now
 }
 
 enum TunClaimError {
@@ -513,7 +514,7 @@ message TunClaimRequest {
   string relay_id = 2;
   string session_id = 3;
   string agent_id = 4;
-  string token_id = 5;
+  string token_id = 5;                // CLAIM, PURGE_TOKEN
   int32 max_tunnels = 6;              // the token's cap (0 = none)
   int32 port_min = 7;                 // the token's allowed range, narrowed to the relay's
   int32 port_max = 8;

@@ -171,3 +171,20 @@ func (e *Engine) downAgent(rec *tun.TunAgent, reason tun.TunDisconnectReason, no
 	}
 	e.setAgent(rec)
 }
+
+// purgeToken drops every tunnel and agent record of a revoked token, in
+// any state: its held names are freed and its agents leave the live tables
+// at once, instead of after the grace period and the offline retention.
+func (e *Engine) purgeToken(tokenID string) {
+	for name, t := range e.tunnels {
+		if t.TokenId == tokenID {
+			e.deleteTunnel(name)
+		}
+	}
+	for id, a := range e.agents {
+		if a.TokenId == tokenID {
+			delete(e.agents, id)
+			e.sink.AgentChanged(cloneAgent(a), Deleted)
+		}
+	}
+}

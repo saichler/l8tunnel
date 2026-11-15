@@ -108,6 +108,16 @@ func New(cfg Config, dir Directory, sink Sink) *Engine {
 
 // Handle runs one relay request.
 func (e *Engine) Handle(req *tun.TunClaimRequest) *tun.TunClaimResponse {
+	if req.Kind == tun.TunClaimKind_TUN_CLAIM_KIND_PURGE_TOKEN {
+		// Sent by the token revocation, not by a relay.
+		if req.TokenId == "" {
+			return refuse(tun.TunClaimError_TUN_CLAIM_ERROR_INVALID, "tokenId is required")
+		}
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		e.purgeToken(req.TokenId)
+		return &tun.TunClaimResponse{}
+	}
 	if req.RelayId == "" {
 		return refuse(tun.TunClaimError_TUN_CLAIM_ERROR_INVALID, "relayId is required")
 	}

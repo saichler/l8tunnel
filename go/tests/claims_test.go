@@ -286,3 +286,38 @@ func TestClaimReservationWinsOverTheHeldPort(t *testing.T) {
 		t.Fatalf("after moving the reservation to 22007: %+v", resp)
 	}
 }
+
+func TestClaimsEnginePurgeToken(t *testing.T) {
+	e, sink, _ := newEngine(&staticDirectory{})
+	for _, a := range []struct{ agent, session, token, name string }{{"agentA", "s1", "tokA", "boxa"}, {"agentB", "s2", "tokB", "boxb"}} {
+		e.Handle(&tun.TunClaimRequest{Kind: tun.TunClaimKind_TUN_CLAIM_KIND_AGENT_UP, RelayId: "relay-0",
+			Agent: &tun.TunAgent{AgentId: a.agent, SessionId: a.session, TokenId: a.token}})
+		if resp := e.Handle(claimReq("relay-0", a.session, a.agent, a.token, sshTunnel(a.name, 0), httpTunnel(a.name+"-web", a.name+".custom.test"))); resp.Error != 0 {
+			t.Fatalf("claim %s: %+v", a.name, resp)
+		}
+	}
+	port := sink.tunnels["boxa"].PublicPort
+	// tokA's agent disconnects: its names are held and the agent is in grace.
+	e.Handle(&tun.TunClaimRequest{Kind: tun.TunClaimKind_TUN_CLAIM_KIND_PARK, RelayId: "relay-0", SessionId: "s1", Names: []string{"boxa", "boxa-web"}})
+	e.Handle(&tun.TunClaimRequest{Kind: tun.TunClaimKind_TUN_CLAIM_KIND_AGENT_DOWN, RelayId: "relay-0", SessionId: "s1", AgentId: "agentA"})
+	if sink.tunnels["boxa"].State != tun.TunLiveState_TUN_LIVE_STATE_GRACE || sink.agents["agentA"].State != tun.TunAgentState_TUN_AGENT_STATE_GRACE {
+		t.Fatal("tokA's records aren't in grace")
+	}
+
+	expectClaimError(t, e.Handle(&tun.TunClaimRequest{Kind: tun.TunClaimKind_TUN_CLAIM_KIND_PURGE_TOKEN}), tun.TunClaimError_TUN_CLAIM_ERROR_INVALID, "a purge without a token")
+	// The revocation purges tokA at once; it needs no relay.
+	if resp := e.Handle(&tun.TunClaimRequest{Kind: tun.TunClaimKind_TUN_CLAIM_KIND_PURGE_TOKEN, TokenId: "tokA"}); resp.Error != 0 {
+		t.Fatalf("purge: %+v", resp)
+	}
+	if sink.tunnels["boxa"] != nil || sink.tunnels["boxa-web"] != nil || sink.agents["agentA"] != nil {
+		t.Fatalf("tokA's records kept: %+v %+v %+v", sink.tunnels["boxa"], sink.tunnels["boxa-web"], sink.agents["agentA"])
+	}
+	if sink.tunnels["boxb"] == nil || sink.tunnels["boxb-web"] == nil || sink.agents["agentB"] == nil {
+		t.Fatal("the purge removed another token's records")
+	}
+	// Its names, port and domain are free for anyone now.
+	resp := e.Handle(claimReq("relay-0", "s3", "agentC", "tokC", sshTunnel("boxa", port), httpTunnel("boxa-web", "boxa.custom.test")))
+	if resp.Error != 0 || resp.Tunnels[0].PublicPort != port {
+		t.Fatalf("claim after the purge: %+v", resp)
+	}
+}

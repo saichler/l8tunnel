@@ -187,6 +187,11 @@ func revoke(req *tun.TunIssueRequest, vnic ifs.IVNic) (*tun.TunIssueResponse, er
 		}
 		resp.RemovedReservations++
 	}
+	// Its held names and agent records leave the live tables now.
+	purge := &tun.TunClaimRequest{Kind: tun.TunClaimKind_TUN_CLAIM_KIND_PURGE_TOKEN, TokenId: tok.TokenId}
+	if r := vnic.Request("", common.ClaimService, common.AreaLive, ifs.POST, purge, common.RequestTimeout); r.Error() != nil {
+		return nil, fmt.Errorf("token %s revoked, but the registry didn't drop its live records: %w", tok.Name, r.Error())
+	}
 	common.PostSecurityEvent(vnic, "token.revoked", tok.TokenId, tok.Name, fmt.Sprintf(
 		"agent token %s revoked (%d certificates, %d reservations removed)", tok.Name, resp.RevokedCerts, resp.RemovedReservations))
 	return resp, nil
