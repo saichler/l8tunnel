@@ -11,7 +11,7 @@ wget -q https://raw.githubusercontent.com/saichler/l8types/refs/heads/main/proto
 wget -q https://raw.githubusercontent.com/saichler/l8types/refs/heads/main/proto/l8notify.proto
 
 for p in l8tunnel.proto tun.proto; do
-    docker run --user "$(id -u):$(id -g)" -e PROTO="$p" --mount type=bind,source="$PWD",target=/home/proto/ -i saichler/protoc:latest
+    docker run --user "$(id -u):$(id -g)" -e PROTO="$p" --mount type=bind,source="$PWD",target=/home/proto/ -i registry.layer-8.dev:44443/library/protoc:latest
 done
 rm -f api.proto l8notify.proto
 
