@@ -194,6 +194,22 @@ spec:
                 matchLabels:
                   app: l8tunnel-log-agent
               topologyKey: kubernetes.io/hostname
+      initContainers:
+        # Wait for the vnet on this node before starting: services connect to
+        # $NODE_IP and panic if the vnet does not answer their first requests.
+        # The extra sleep lets a vnet that just opened its port finish starting.
+        - name: wait-for-vnet
+          image: "registry.layer-8.dev:44443/l8tunnel/l8tunnel-log-agent:latest"
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - for p in 29000 29010; do until nc -z -w 2 "$NODE_IP" "$p"; do echo "waiting for vnet $NODE_IP:$p"; sleep 2; done; done; sleep 10
+          env:
+            - name: NODE_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
       containers:
         - name: l8tunnel-log-agent
           image: "registry.layer-8.dev:44443/l8tunnel/l8tunnel-log-agent:latest"
@@ -248,6 +264,22 @@ spec:
         app: l8tunnel
     spec:
       hostNetwork: true
+      initContainers:
+        # Wait for the vnet on this node before starting: services connect to
+        # $NODE_IP and panic if the vnet does not answer their first requests.
+        # The extra sleep lets a vnet that just opened its port finish starting.
+        - name: wait-for-vnet
+          image: "registry.layer-8.dev:44443/l8tunnel/l8tunnel:latest"
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - for p in 29000; do until nc -z -w 2 "$NODE_IP" "$p"; do echo "waiting for vnet $NODE_IP:$p"; sleep 2; done; done; sleep 10
+          env:
+            - name: NODE_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
       containers:
         - name: l8tunnel
           image: "registry.layer-8.dev:44443/l8tunnel/l8tunnel:latest"
@@ -324,6 +356,22 @@ spec:
                 matchLabels:
                   app: l8tunnel-web
               topologyKey: kubernetes.io/hostname
+      initContainers:
+        # Wait for the vnet on this node before starting: services connect to
+        # $NODE_IP and panic if the vnet does not answer their first requests.
+        # The extra sleep lets a vnet that just opened its port finish starting.
+        - name: wait-for-vnet
+          image: "registry.layer-8.dev:44443/l8tunnel/l8tunnel-web:latest"
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - for p in 29000 29010; do until nc -z -w 2 "$NODE_IP" "$p"; do echo "waiting for vnet $NODE_IP:$p"; sleep 2; done; done; sleep 10
+          env:
+            - name: NODE_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
       containers:
         - name: l8tunnel-web
           image: "registry.layer-8.dev:44443/l8tunnel/l8tunnel-web:latest"
@@ -378,6 +426,22 @@ spec:
         app: l8tunnel-registry
     spec:
       hostNetwork: true
+      initContainers:
+        # Wait for the vnet on this node before starting: services connect to
+        # $NODE_IP and panic if the vnet does not answer their first requests.
+        # The extra sleep lets a vnet that just opened its port finish starting.
+        - name: wait-for-vnet
+          image: "registry.layer-8.dev:44443/l8tunnel/l8tunnel-registry:latest"
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - for p in 29000; do until nc -z -w 2 "$NODE_IP" "$p"; do echo "waiting for vnet $NODE_IP:$p"; sleep 2; done; done; sleep 10
+          env:
+            - name: NODE_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
       containers:
         - name: l8tunnel-registry
           image: "registry.layer-8.dev:44443/l8tunnel/l8tunnel-registry:latest"
@@ -441,6 +505,22 @@ spec:
         app: l8tunnel-relay
     spec:
       terminationGracePeriodSeconds: 60
+      initContainers:
+        # Wait for the vnet on this node before starting: services connect to
+        # $NODE_IP and panic if the vnet does not answer their first requests.
+        # The extra sleep lets a vnet that just opened its port finish starting.
+        - name: wait-for-vnet
+          image: "registry.layer-8.dev:44443/l8tunnel/l8tunnel-relay:latest"
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - for p in 29000; do until nc -z -w 2 "$NODE_IP" "$p"; do echo "waiting for vnet $NODE_IP:$p"; sleep 2; done; done; sleep 10
+          env:
+            - name: NODE_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
       containers:
         - name: l8tunnel-relay
           image: "registry.layer-8.dev:44443/l8tunnel/l8tunnel-relay:latest"
@@ -670,6 +750,22 @@ spec:
                 matchLabels:
                   app: l8tunnel-edge
               topologyKey: kubernetes.io/hostname
+      initContainers:
+        # Wait for the vnet on this node before starting: services connect to
+        # $NODE_IP and panic if the vnet does not answer their first requests.
+        # The extra sleep lets a vnet that just opened its port finish starting.
+        - name: wait-for-vnet
+          image: "registry.layer-8.dev:44443/l8tunnel/l8tunnel-edge:latest"
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - for p in 29000; do until nc -z -w 2 "$NODE_IP" "$p"; do echo "waiting for vnet $NODE_IP:$p"; sleep 2; done; done; sleep 10
+          env:
+            - name: NODE_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
       containers:
         - name: l8tunnel-edge
           image: "registry.layer-8.dev:44443/l8tunnel/l8tunnel-edge:latest"
