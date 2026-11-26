@@ -35,3 +35,4 @@ vendor
 k8s/kind-cluster.yaml
 real
 go/tun/ui/web/downloads/
+go/build-logs/

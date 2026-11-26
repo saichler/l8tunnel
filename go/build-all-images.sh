@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Builds and pushes every l8tunnel image, in deployment phase order.
+# Builds and pushes every l8tunnel image. The images don't depend on each
+# other (each builds FROM builder and l8tunnel-security), so they build in
+# parallel, each with its own log under go/build-logs/.
 # Usage: go/build-all-images.sh [amd64|arm64]   (blank builds both)
 ARCH="$1"
 case "$ARCH" in
@@ -20,27 +22,44 @@ IMAGES=(
 )
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-SUCCEEDED=()
-FAILED=()
+LOG_DIR="$SCRIPT_DIR/build-logs"
+rm -rf "$LOG_DIR" && mkdir -p "$LOG_DIR"
 
-echo "*** Architecture: ${ARCH:-amd64 + arm64} ***"
+echo "*** Architecture: ${ARCH:-amd64 + arm64}; logs in $LOG_DIR ***"
+declare -A PIDS
+START=$SECONDS
 for entry in "${IMAGES[@]}"; do
     NAME="${entry%%:*}"
     DIR="${entry##*:}"
-    echo ""
-    echo "*** Building ${NAME} ***"
-    if "$SCRIPT_DIR/tun/$DIR/build.sh" "$ARCH"; then
+    "$SCRIPT_DIR/tun/$DIR/build.sh" "$ARCH" > "$LOG_DIR/$DIR.log" 2>&1 &
+    PIDS[$DIR]=$!
+    echo "   started $NAME ($DIR.log)"
+done
+
+SUCCEEDED=()
+FAILED=()
+for entry in "${IMAGES[@]}"; do
+    NAME="${entry%%:*}"
+    DIR="${entry##*:}"
+    if wait "${PIDS[$DIR]}"; then
         SUCCEEDED+=("$NAME")
+        echo "   OK      $NAME"
     else
-        echo "FAILED to build ${NAME}"
-        FAILED+=("$NAME")
+        FAILED+=("$NAME:$DIR")
+        echo "   FAILED  $NAME"
     fi
 done
 
 echo ""
 echo "======================================================"
-echo " Build summary (arch: ${ARCH:-amd64 + arm64})"
+echo " Build summary (arch: ${ARCH:-amd64 + arm64}, $((SECONDS - START))s)"
 echo "======================================================"
 for name in "${SUCCEEDED[@]}"; do echo "   OK      $name"; done
-for name in "${FAILED[@]}"; do echo "   FAILED  $name"; done
+for entry in "${FAILED[@]}"; do
+    NAME="${entry%%:*}"
+    DIR="${entry##*:}"
+    echo "   FAILED  $NAME  ($LOG_DIR/$DIR.log)"
+    # The first compiler/build errors, without buildx's step prefixes.
+    grep -E '\.go:[0-9]+:[0-9]+:|ERROR:' "$LOG_DIR/$DIR.log" | sed -E 's/^#[0-9]+ [0-9.]+ //' | awk '!seen[$0]++' | head -5 | sed 's/^/            /'
+done
 [ ${#FAILED[@]} -eq 0 ]

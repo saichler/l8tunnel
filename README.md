@@ -394,9 +394,8 @@ last copy of the live tables, so established and new connections to known
 tunnels keep working while the registry restarts; only changes (new
 tunnels, moved ports) wait for it.
 
-**Updating an image:** the manifests use `imagePullPolicy: IfNotPresent`,
-so pull the new image on the node (`crictl pull docker.io/saichler/<image>:latest`)
-before deleting the pod. Restart in this order, checking that tunnels are
+**Updating an image:** the manifests use `imagePullPolicy: Always`, so
+deleting the pod pulls the new image. Restart in this order, checking that tunnels are
 back after each step: the registry, the relays one at a time, then the
 edge. Agents reconnect on their own and keep their ports.
 
