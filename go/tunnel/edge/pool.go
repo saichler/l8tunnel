@@ -3,6 +3,7 @@ package edge
 import (
 	"context"
 	"errors"
+	"fmt"
 	"hash/fnv"
 	"log/slog"
 	"math/rand/v2"
@@ -204,6 +205,7 @@ func (p *pool) dialAddr(ctx context.Context, addr string) (net.Conn, *member, er
 
 func (p *pool) dialFrom(ctx context.Context, client netip.Addr, first *member) (net.Conn, *member, error) {
 	tried := map[*member]bool{}
+	var lastErr error
 	for {
 		m := first
 		if m == nil {
@@ -211,12 +213,16 @@ func (p *pool) dialFrom(ctx context.Context, client netip.Addr, first *member) (
 		}
 		first = nil
 		if m == nil {
+			if lastErr != nil {
+				return nil, nil, fmt.Errorf("%w: %w", ErrNoHealthyMember, lastErr)
+			}
 			return nil, nil, ErrNoHealthyMember
 		}
 		tried[m] = true
 		d := net.Dialer{Timeout: dialTimeout}
 		conn, err := d.DialContext(ctx, "tcp", m.addr)
 		if err != nil {
+			lastErr = err
 			m.failed(err.Error())
 			p.log.Debug("edge: backend dial failed", "pool", p.id, "backend", m.addr, "error", err)
 			continue
